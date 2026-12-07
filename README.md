@@ -1,6 +1,6 @@
 #  Street Tiger
 
-**Toby 1.0 RC1 – Street Tiger Chess Engine**
+**Street Tiger Chess Engine**
 
 Street Tiger is an independently developed, single-threaded C++17 UCI chess engine built around classic Alpha-Beta search.
 
