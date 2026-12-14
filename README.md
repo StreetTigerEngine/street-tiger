@@ -74,22 +74,33 @@ x86_64-w64-mingw32-g++-posix -O3 -march=x86-64-v3 -std=c++17 -pthread -static sr
 
 Both Linux targets have compiled and passed bounded UCI smoke tests in the release-preparation environment (GCC 14.2.0). These dynamically linked review binaries require glibc 2.38 and GLIBCXX_3.4.32 or compatible newer runtimes; older Linux installations may need a local rebuild. Three Windows executables were supplied by the developer (Standard x64, POPCNT, AVX2). Their PE32+ x86-64 format, embedded UCI identification strings and SHA-256 fingerprints were inspected. The supplied binaries have not been executed in the review environment; exact compiler flags and CPU compatibility have not been independently established. The developer reports successful testing of all three Windows variants under Fritz 11 on Windows 10 and Debian/Wine, and two completed practical games. The PGNs do not identify the specific executable or host OS execution method; independent per-variant runtime and CPU compatibility checks remain pending. ProbCut is disabled and cut-node LMR is enabled by default.
 
-## Development benchmark
+## Playing Strength & Testing
 
-**Estimated playing strength: approximately 2800 Elo.** This is an unofficial developer estimate based on internal testing of the 1.2 lineage, not a published CCRL rating or an independently calibrated measurement of 2.0.
+The Street Tiger development series has undergone thousands of test games.
 
-Street Tiger 2.0 is derived directly from Street Tiger 1.2. The parent completed the following internal tests:
+The final 300-game external development benchmark for Street Tiger 2.0 was conducted at 2 minutes + 1 second increment (2+1), using the Street Tiger 1.2 pre-release build.
 
-| Opponent | Time control | Wins | Draws | Losses | Score |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Glaurung 2.2 | 2+1 | 57 | 29 | 14 | 71.5% |
-| Arasan 14.0.1 | 2+1 | 46 | 33 | 21 | 62.5% |
-| Bumblebee 1.0 | 2+1 | 74 | 12 | 14 | 80.0% |
-| Street Tiger 1.1b | 2+1 | 46 | 52 | 2 | 72.0% |
-| **Blitz total** | **2+1** | **223** | **126** | **51** | **71.5%** |
-| Deep Sjeng WC2008 | 15+0 | 1 | 1 | 0 | 75.0% |
+**Combined rating estimate: approximately 2800 Elo** (unofficial internal estimate, using the same reference opponent ratings as the RC1 benchmark).
 
-The 400 blitz games and two longer games are separate test programs. All results belong to Street Tiger 1.2 and are not an independent rating for Street Tiger 2.0.
+| **Opponent** | **Rating** | **W-D-L** | **Score** |
+| --- | ---: | ---: | ---: |
+| Glaurung 2.2 | 2792 | 57-29-14 | 71.5% |
+| Arasan 14.0.1 | 2644 | 46-33-21 | 62.5% |
+| Bumblebee 1.0 | 2439 | 74-12-14 | 80.0% |
+| **Total** | — | **177-74-49** | **71.3%** |
+
+For comparison, Street Tiger 1.0 RC1 scored 47.5% against the same three opponents at 2+1 in its 300-game internal benchmark.
+
+### Additional development testing
+
+| Opponent | Time control | W-D-L | Score |
+| --- | --- | ---: | ---: |
+| Street Tiger 1.1b | 2+1 | 46-52-2 | 72.0% |
+| Deep Sjeng WC2008 | 15+0 | 1-1-0 | 75.0% |
+
+Including the 100-game head-to-head against Street Tiger 1.1b, the complete 400-game blitz benchmark scored **223 wins, 126 draws and 51 losses (71.5%)**. The two longer games are reported separately.
+
+The benchmark results were obtained with Street Tiger 1.2, the direct development parent of Street Tiger 2.0. They represent the 2.0 development lineage, not a fresh benchmark of the published executables. The opponent ratings are historical reference values; the estimate is not an official CCRL rating.
 
 Following a five-phase technical audit, the 2.0 development build corrected terminal UCI output (`bestmove 0000`) and updated its identity without intentionally changing its search or evaluation. In the bounded validation suite, all 20 nonterminal searches and 211 completed iteration records matched the parent in each tested configuration.
 
