@@ -1,0 +1,5 @@
+/bin/
+/logs/
+/packages/
+*.o
+*.exe
