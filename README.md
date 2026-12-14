@@ -146,13 +146,15 @@ Street Tiger is an independently developed classical C++17 UCI chess engine.
 
 Street Tiger's search implementation and additional evaluation features have been developed independently, building upon established computer-chess techniques.
 
-## Source code & licensing
+### Source code & licensing
 
-Street Tiger 2.0 is planned as the project's first open-source release. The [MIT License](LICENSE) applies only to Street Tiger's original C++17 source code and original documentation for which the project has licensing rights. Disservin's chess library retains its separate MIT licence and verbatim notice in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) and the vendored header.
+Street Tiger 2.0 is planned as the project's first open-source release. The MIT License applies to Street Tiger's original C++17 source code and original documentation. Disservin's chess library retains its separate MIT License and verbatim notice in `THIRD_PARTY_NOTICES.txt` and the vendored header.
 
-The table values adapted in `src/pst.hpp` are credited to Tomasz Michniewski's Simplified Evaluation Function. No MIT licence claim is made over those published values. Only original Street Tiger wrapper code, indexing helpers and engine-specific changes in that header are covered by the project's MIT licence. See [PST-NOTICE.txt](PST-NOTICE.txt). Attribution and licence scoping do not establish redistribution rights; publication of the affected source and binaries remains pending confirmation of a lawful basis.
+The table values adapted in `src/pst.hpp` are credited to Tomasz Michniewski's Simplified Evaluation Function. No MIT License claim is made over those published values; only original Street Tiger wrapper code, indexing helpers, and engine-specific changes in that header are covered by the project's MIT License. See `PST-NOTICE.txt` for details.
 
 The earlier Street Tiger 1.0 RC1 release retains its existing distribution terms.
+
+Feedback, testing results, and contributions from the computer-chess community are welcome.
 
 Feedback, testing results and contributions from the computer-chess community are welcome.
 
