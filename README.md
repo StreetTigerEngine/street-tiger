@@ -146,18 +146,6 @@ Street Tiger is an independently developed classical C++17 UCI chess engine.
 
 Street Tiger's search implementation and additional evaluation features have been developed independently, building upon established computer-chess techniques.
 
-### Source code & licensing
-
-Street Tiger 2.0 is planned as the project's first open-source release. The MIT License applies to Street Tiger's original C++17 source code and original documentation. Disservin's chess library retains its separate MIT License and verbatim notice in `THIRD_PARTY_NOTICES.txt` and the vendored header.
-
-The table values adapted in `src/pst.hpp` are credited to Tomasz Michniewski's Simplified Evaluation Function. No MIT License claim is made over those published values; only original Street Tiger wrapper code, indexing helpers, and engine-specific changes in that header are covered by the project's MIT License. See `PST-NOTICE.txt` for details.
-
-The earlier Street Tiger 1.0 RC1 release retains its existing distribution terms.
-
-Feedback, testing results, and contributions from the computer-chess community are welcome.
-
-Feedback, testing results and contributions from the computer-chess community are welcome.
-
 ---
 
 **Born from street chess. Inspired by Tal. Built for the love of the game.**
