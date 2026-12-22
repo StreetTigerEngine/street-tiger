@@ -15,7 +15,7 @@ The 3.0 source is available now. Select Street Tiger 3.0 in Releases when its bi
 
 ## Dedication
 
-![The Chess Boys at Yonge and Gould, Toronto, 2002](assets/yonge-gould-2002.png)
+<img src="assets/yonge-gould-2002.png" alt="The Chess Boys at Yonge and Gould, Toronto, 2002" width="665">
 
 **The Chess Boys — Yonge and Gould, Toronto, 2002**  
 *Photograph by John R., from his personal collection.*
