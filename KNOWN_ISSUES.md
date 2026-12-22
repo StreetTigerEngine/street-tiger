@@ -1,7 +1,23 @@
-# Known issues and validation limits — Street Tiger 2.0
+# Known issues — Street Tiger 3.0
 
-Street Tiger 2.0 corrects terminal UCI no-move output (A5). The validated development build otherwise preserves Street Tiger 1.2 search and evaluation. Ten audit findings remain open, five rated high severity in affected chess search contexts. They include terminal and draw recognition, history and repetition, context-dependent transposition-table score reuse, phase accounting, restricted-search and capture-history bookkeeping, and unusual-input robustness. No individual Elo effect has been established. The audit does not certify correctness in all positions or operating conditions.
+Current build preserves the tested 2.1 behaviour. The bounded December 2026
+review did not establish complete correctness. Use trusted legal chess positions
+in local UCI GUIs; not intended as an unattended service for untrusted input.
 
-Both Linux review builds passed bounded UCI smoke tests. The developer reports successful testing of all three Windows builds in Fritz 11 on Windows 10 and Debian/Wine, and supplied two completed demonstration games. The PGNs do not identify individual variants; exact Windows compiler flags, older-CPU compatibility, Arena behavior and automatic logo display have not been verified. The maximum advertised Hash allocation remains untested.
+| ID | Status | Issue |
+|---|---|---|
+| A1 | High, reproduced | Non-check quiescence stalemate can return a non-draw score; early pruning before terminal checks remains. |
+| A2 | High, source-confirmed | Recursive quiescence lacks repetition-history/draw checks. |
+| A3 | High, reproduced | Below-root 50-move guard can mask checkmate. |
+| A4 | Old mechanism removed | Phase now recomputed from material; no exhaustive regression test. |
+| A5 | Root terminal test passed | Terminal `bestmove 0000` confirmed. |
+| A6 | High, source-confirmed | TT searched-score key omits draw context. |
+| A7 | Medium, source-confirmed | Excluded-move search can enter inappropriate static pruning. |
+| A8 | Low–medium, source-confirmed | Capture-history ledger capped at 32 entries. |
+| A9 | High, source-confirmed | Repetition lookback lacks a null-move boundary. |
+| A10 | Low exposure, source-confirmed | Extreme signed time inputs can overflow. |
+| A11 | Low exposure, source-confirmed | Invalid FEN parser result not checked. |
 
-The developer accepts the outstanding chess-correctness and robustness limitations for trusted local desktop use; corrections are deferred to future maintenance. Street Tiger 2.0 is intended for trusted UCI-compatible interfaces and legal chess positions. Unusual or invalid external inputs may cause incorrect time calculations or engine termination. Comprehensive input validation and numeric-range hardening are planned for future maintenance. Do not deploy this version as an unattended service accepting untrusted external input. Use appropriate memory settings and report unexpected behavior or crashes to the developer.
+Source-confirmed issues were not all dynamically reproduced in this review.
+Older CPU compatibility and exhaustive sanitizer coverage are unverified.
+Do not interpret successful games as proof that these issues are absent.

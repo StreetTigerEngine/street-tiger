@@ -1,15 +1,11 @@
-License scope — Street Tiger 2.0
+License scope — Street Tiger 3.0
 
-The MIT License below applies only to Street Tiger's original C++17 source
-code and original documentation for which John R. holds licensing rights.
-In src/pst.hpp, this grant covers only original C++ wrapper code, indexing
-helpers and engine-specific changes, to the extent owned by Street Tiger.
-It does not cover the third-party published piece-square table values
-adapted from Tomasz Michniewski's Simplified Evaluation Function.
-Disservin's chess-library retains its separate MIT License; see
-THIRD_PARTY_NOTICES.txt and src/chess.hpp. See PST-NOTICE.txt for table
-provenance and the unresolved redistribution terms. No rights in other
-third-party material are granted by this LICENSE.
+The following MIT licence applies to Street Tiger's original source and
+original documentation only to the extent the project holds licensing rights.
+Disservin's chess-library retains its separate MIT licence. No rights in
+third-party material, toolchain components, logos, photographs or game records are granted
+by this licence unless separately stated. See THIRD_PARTY_NOTICES.txt.
+Historical Street Tiger 2.0 and 1.0 RC1 release terms remain unchanged.
 
 MIT License
 

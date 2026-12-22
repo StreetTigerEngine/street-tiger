@@ -1,4 +1,4 @@
-Third-party notices — Street Tiger 2.0
+Third-party notices — Street Tiger 3.0
 
 Disservin chess-library (src/chess.hpp, version 0.9.4)
 https://github.com/Disservin/chess-library
@@ -26,3 +26,16 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+Historical attribution: Tomasz Michniewski's Simplified Evaluation Function
+was used in earlier Street Tiger versions. The 3.0 build does not use pst.hpp.
+This does not itself establish the provenance of every remaining evaluation
+constant. See the historical PST notice and private release checklist.
+
+Runtime components retain their respective licences; see LICENSES and
+RUNTIME-NOTICES.md. No third-party rights are granted by the project MIT licence.
+
+Photograph: assets/yonge-gould-2002.png — photograph by John R., 2002,
+from his personal collection. The photograph is not included in the project
+MIT licence. Original cropped image, no AI reconstruction.

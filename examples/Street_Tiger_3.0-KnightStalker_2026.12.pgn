@@ -1,0 +1,29 @@
+[Event "Local Event"]
+[Site "Local Site"]
+[Date "2026.12.20"]
+[Round "1"]
+[White "Street Tiger 3.0"]
+[Black "KnightStalker 2026.12"]
+[Result "1-0"]
+[PlyCount "159"]
+[Termination "normal"]
+[WhiteClock "0:00:35.077"]
+[BlackClock "0:01:04.082"]
+[TimeControl "900+1"]
+[ECO "C31"]
+[Opening "King's Gambit, Falkbeer Countergambit, Nimzowitsch-Marshall Countergambit"]
+
+1. f4 e5 2. e4 d5 3. exd5 c6 4. Nc3 exf4 5. Nf3 Bd6 6. d4 Ne7 7. dxc6 Nbxc6 8.
+d5 Nb4 9. Bc4 Bg4 10. a3 Bxf3 11. gxf3 Na6 12. Bb5+ Kf8 13. Bxa6 bxa6 14. Qd3
+Ng6 15. Bd2 Qh4+ 16. Kd1 Kg8 17. Ne4 Be5 18. d6 h6 19. d7 Bc7 20. Rg1 Qh5 21. c4
+Kh7 22. Kc2 Rhd8 23. Bc3 Rab8 24. Rad1 Be5 25. Rxg6 fxg6 26. c5 Bxc3 27. Qxc3
+Rb7 28. c6 Rc7 29. Qc4 Qf5 30. Rd6 a5 31. Qd3 Rxc6+ 32. Rxc6 Rxd7 33. Qc4 g5 34.
+Kc1 Rd8 35. Rc7 Rd7 36. Rc8 Qd5 37. Qxd5 Rxd5 38. Rc7 Kg6 39. Rxa7 Re5 40. Nd2
+Kh5 41. Rxg7 Kh4 42. Rh7 Re6 43. Ne4 Rc6+ 44. Kd1 Rb6 45. Nf2 h5 46. Kc2 a4 47.
+Ng4 Ra6 48. Kd3 Re6 49. Kd4 Rb6 50. Ke4 Rxb2 51. Nf6 Kh3 52. Rxh5+ Kg2 53. Rxg5+
+Kxh2 54. Ra5 Rb3 55. Rxa4 Kg2 56. Kxf4 Rb8 57. Ke4 Rb6 58. Nd5 Re6+ 59. Kd4 Kxf3
+60. Ra8 Kg4 61. a4 Kf5 62. a5 Re4+ 63. Kc5 Ra4 64. a6 Ke6 65. a7 Ra5+ 66. Kb6
+Ra1 67. Nb4 Kf5 68. Rf8+ Kg4 69. Na6 Rb1+ 70. Kc5 Rc1+ 71. Kd4 Rd1+ 72. Kc3 Rc1+
+73. Kb2 Re1 74. a8=Q Re2+ 75. Kc3 Re3+ 76. Kd4 Kh5 77. Rh8+ Kg6 78. Rg8+ Kf7 79.
+Qf8+ Ke6 80. Nc5# 1-0
+

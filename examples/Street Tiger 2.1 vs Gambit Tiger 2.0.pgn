@@ -1,0 +1,44 @@
+[Event "Rapid:15"]
+[Site "LINUXLITE-TP550"]
+[Date "2026.12.18"]
+[Round "1"]
+[White "Street Tiger 2.1"]
+[Black "Gambit Tiger 2.0"]
+[Result "1-0"]
+[ECO "A37"]
+[WhiteElo "3189"]
+[BlackElo "2775"]
+[Annotator "0.00;0.02"]
+[PlyCount "51"]
+[TimeControl "900+1"]
+
+{Intel(R) Core(TM) i5-5200U CPU @ 2.20GHz 2194 MHz  W=20.5 plies; 665kN/s;
+TheTurkII.ctg  B=11.9 plies; 896kN/s; TheTurkII.ctg} 1. c4 {[%eval 0,0] [%emt
+0:00:00]} c5 {[%eval 0,0] [%emt 0:00:00]} 2. g3 {[%eval 0,0] [%emt 0:00:00]} g6
+{[%eval 0,0] [%emt 0:00:00]} 3. Bg2 {[%eval 0,0] [%emt 0:00:00]} Bg7 {[%eval 0,
+0] [%emt 0:00:00]} 4. Nc3 {[%eval 0,0] [%emt 0:00:00]} Nc6 {[%eval 0,0] [%emt
+0:00:00]} 5. Nf3 {[%eval 0,0] [%emt 0:00:00]} e6 {[%eval 0,0] [%emt 0:00:00]}
+6. d4 {[%eval 0,0] [%emt 0:00:00] Both last book move} cxd4 {[%eval 2,13] 
+[%emt 0:00:22]} 7. Nb5 {[%eval 0,23] [%emt 0:00:20]} e5 {[%eval 16,11] [%emt 0:
+00:15]} 8. Nd6+ {[%eval 38,23] [%emt 0:00:46]} Ke7 {[%eval 16,12] [%emt 0:00:
+16]} 9. c5 {[%eval 78,22] [%emt 0:00:47] (Nxc8+)} Qa5+ {[%eval -24,12] [%emt 0:
+00:27]} 10. b4 {[%eval 135,21] [%emt 0:00:27] (Nd2)} Qxb4+ {[%eval -20,13] 
+[%emt 0:00:51]} 11. Nd2 {[%eval 116,22] [%emt 0:01:25]} Bh6 {[%eval -2,11] 
+[%emt 0:00:12]} 12. f4 {[%eval 227,22] [%emt 0:01:00] (Qc2)} exf4 {[%eval 48,
+13] [%emt 0:02:06]} 13. O-O {[%eval 218,21] [%emt 0:01:09]} f3 {[%eval 154,12]
+[%emt 0:01:41] (Kf8)} 14. Rxf3 {[%eval 422,22] [%emt 0:00:17] (exf3)} f6 {
+[%eval 228,13] [%emt 0:00:42]} 15. Rb1 {[%eval 476,22] [%emt 0:00:20]} Qa5 {
+[%eval 220,13] [%emt 0:00:16]} 16. Nb3 {[%eval 579,20] [%emt 0:00:19] (N2c4)}
+Qd8 {[%eval 186,11] [%emt 0:00:08] (Qa4)} 17. Rxf6 {[%eval 676,20] [%emt 0:00:
+09] (Bxh6)} Nxf6 {[%eval 162,14] [%emt 0:00:18]} 18. Bxh6 {[%eval 765,20] 
+[%emt 0:00:20]} Qg8 {[%eval 416,12] [%emt 0:01:23] (b6)} 19. Nxd4 {[%eval 873,
+19] [%emt 0:00:19] (Qd2)} Nd8 {[%eval 364,12] [%emt 0:00:13] (Qxa2)} 20. Qd2 {
+[%eval 1679,20] [%emt 0:00:28] (Qd3)} Ne6 {[%eval 688,11] [%emt 0:00:06]} 21.
+Rf1 {[%eval 1684,20] [%emt 0:00:11] (Nxe6)} g5 {[%eval 1124,10] [%emt 0:00:14]
+(a6)} 22. N4f5+ {[%eval 2163,18] [%emt 0:00:16] (Nxe6)} Kd8 {[%eval 194,1] 
+[%emt 0:00:00]} 23. Qa5+ {[%eval 2315,19] [%emt 0:00:22]} Nc7 {[%eval 1502,12]
+[%emt 0:00:07]} 24. Bg7 {[%eval 2358,19] [%emt 0:00:19]} Qe6 {[%eval 1316,12] 
+[%emt 0:00:06] (Nfe8)} 25. Bxh8 {[%eval 2463,18] [%emt 0:00:07]} Ng4 {[%eval
+1318,10] [%emt 0:00:07] (b6)} 26. h3 {[%eval 2672,18] [%emt 0:00:17] (Bxb7)}
+1-0
+

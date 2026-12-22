@@ -1,23 +1,51 @@
 // ============================================================================
-// STREET TIGER 2.0
+// STREET TIGER 3.0
 // Independent C++17 UCI Chess Engine
 // Developers: John R. & Coach.
 // December 2026
 //
-// Classical evaluation | Single-threaded search
-// Derived from Street Tiger 1.2
+// Classical evaluation | Single-threaded search | No NNUE
+// Derived directly from Street Tiger 2.1 (tested competitive reference).
+//
+// EVALUATION -- Major redesign introduced in 2.1
+// - Texel-tuned classical evaluation: 858 middlegame/endgame weight pairs
+//   (1,716 scalar weights), fitted to 725,000 labelled positions (developer data).
+// - Tapered material and piece-square evaluation, safe mobility, pawn structure,
+//   passed-pawn activity, threats, outposts, bishop pair and rook activity.
+// - King safety, pawn shields and storms, safe checks and king-zone pressure.
+// - Material-based phase calculation, pawn cache, endgame scaling and
+//   specialized elementary mating-endgame evaluation.
+// - Frozen eval.hpp and weights.hpp; no external network or runtime tuner.
+//
+// SEARCH -- Improvements introduced in 2.1
+// - Pawn and non-pawn correction history; raw static evaluation cached in TT.
+// - Quiescence hash moves and quiet promotions (including underpromotions).
+// - Refined pruning and adaptive late-move reduction re-search depths.
+// - Adaptive aspiration windows and best-move-stability time management.
+//
+// INHERITED SEARCH FOUNDATION
+// - Iterative deepening, principal variation search, singular extensions,
+//   null-move pruning with verification, SEE and history-based move ordering.
+// - 16-byte TT entries, four-entry buckets, lazy move selection, capture and
+//   continuation history, cut-node LMR, optional ProbCut (disabled by default).
+//
+// DEVELOPMENT BENCHMARK -- Street Tiger 2.1, December 2026
+// - 100 games vs Street Tiger 2.0 at 2+1: 89 wins, 11 draws, 0 losses (94.5%).
+//   Direct relative performance gain: approximately +494 Elo.
+// - 400 external games at 2+1: 108 wins, 222 draws, 70 losses (54.75%).
+//   Estimated performance: approximately 3189 Elo (~3200), using supplied
+//   opponent reference ratings; unofficial, not an independent rating.
+// - Six extended games at 15+1: five wins, one loss.
+// - Total development benchmark: 506 games.
+//
+// BUILD: street_tiger_3_0.cpp, chess.hpp, eval.hpp, weights.hpp.
+// tuner.cpp is development-only; pst.hpp is no longer required.
+// Disservin chess-library (MIT); see chess.hpp for its original licence.
 //
 // Old school engine that plays fun chess.
 // ============================================================================
 
-// Historical development notes for Street Tiger 1.2 (derived from 1.1b)
-// Changes: bucketed 16-byte TT with eval caching, lazy move picking, capture history,
-// cut-node LMR, optional ProbCut (-DUSE_PROBCUT=1), and a richer evaluation (safe mobility,
-// king-zone pressure, threats, outposts, connected/backward pawns, drawish-endgame scaling).
-// ============================================================================
-
 #include "chess.hpp"
-#include "pst.hpp"
 #include <algorithm>
 #include <iostream>
 #include <string>
@@ -40,7 +68,7 @@ using namespace chess;
 #ifndef USE_CUTLMR
 #define USE_CUTLMR 1
 #endif
-#define ENGINE_NAME "Street Tiger 2.0"
+#define ENGINE_NAME "Street Tiger 3.0"
 
 namespace LimeTigerConfig {
     constexpr int SHIELD_PENALTY_MULTIPLIER = 10; 
@@ -257,44 +285,6 @@ write:
     rep->flags = (uint8_t)((int)t | ((tt_age & 63) << 2));
 }
 
-struct PawnHashEntry {
-    uint64_t key     = 0;
-    int16_t mg_score = 0;
-    int16_t eg_score = 0;
-    bool    valid    = false;
-};
-
-constexpr int PAWN_HASH_SIZE = 1 << 18;
-PawnHashEntry pawn_table[PAWN_HASH_SIZE];
-
-struct EvalState {
-
-    int material = 0;
-
-    int mg_pst = 0;
-    int eg_pst = 0;
-
-    int phase = 24;
-
-    uint8_t white_bishops = 0;
-    uint8_t black_bishops = 0;
-};
-
-struct EvalUndo {
-
-    int material;
-
-    int mg_pst;
-    int eg_pst;
-
-    int phase;
-
-    uint8_t white_bishops;
-    uint8_t black_bishops;
-};
-
-EvalState eval_state;
-
 std::atomic<bool>     stop_search(false);
 std::atomic<uint64_t> nodes(0);
 auto start_time = std::chrono::steady_clock::now();
@@ -311,6 +301,13 @@ int  capture_history[12][64][6]      = {};   // [attacker piece][to][victim type
 // (~2.3 MB instead of 64 MB; learns far faster and stays in cache).
 int cont_history[12][64][12][64] = {};
 int g_root_depth = 0;
+
+// Correction history: learns how far the static eval is from search results for
+// a given pawn structure / piece placement and nudges it accordingly.
+constexpr int CORR_SIZE = 1 << 14;
+int corr_pawn[2][CORR_SIZE]    = {};
+int corr_np[2][2][CORR_SIZE]   = {};
+uint64_t root_best_nodes = 0;      // nodes spent below the current best root move
 inline int piece_idx(Piece p) { return (int)p.type() * 2 + (int)p.color(); }
 int  lmr_table[65][65]               = {};
 
@@ -318,7 +315,6 @@ uint64_t game_history[4096];
 int      game_ply = 0;
 Move     move_stack[MAX_PLY];
 int      piece_stack[MAX_PLY];
-EvalUndo eval_history[MAX_PLY];
 
 bool is_repetition(uint64_t hash, int half_moves) {
     if (half_moves < 2) return false; 
@@ -366,7 +362,6 @@ inline int center_distance(Square sq) {
     return file_dist + rank_dist;
 }
 
-int game_phase(Board& board);
 
 void init_lmr_table() {
     for (int depth = 0; depth <= 64; depth++) {
@@ -538,241 +533,6 @@ int see(Board& board, Move move) {
         gain[k - 1] = -std::max(-gain[k - 1], gain[k]);
 
     return gain[0];
-}
-
-// ---------------------------------------------------------
-// Fast PST lookup
-// ---------------------------------------------------------
-
-// The tables in pst.hpp are written rank-8-first (visual order) while the
-// board uses a1=0. White therefore indexes with sq^56; Black (whose "own"
-// perspective is the vertical mirror) indexes with sq directly.
-inline int pst_idx(Color c, int sq) { return c == Color::WHITE ? (sq ^ 56) : sq; }
-
-inline int mg_pst(PieceType pt, int idx)
-{
-    // PieceType::underlying is PAWN=0, KNIGHT=1, BISHOP=2, ROOK=3, QUEEN=4,
-    // KING=5 (NONE=6, never passed here). The table below must be indexed
-    // 0-based against that directly -- no leading placeholder entry.
-    static constexpr const int* MG_TABLES[] =
-    {
-        PAWN_PST,
-        KNIGHT_PST,
-        BISHOP_PST,
-        ROOK_PST,
-        QUEEN_PST,
-        KING_MID_PST
-    };
-
-    return MG_TABLES[(int)pt][idx];
-}
-
-inline int eg_pst(PieceType pt, int idx)
-{
-    static constexpr const int* EG_TABLES[] =
-    {
-        PAWN_PST,
-        KNIGHT_PST,
-        BISHOP_PST,
-        ROOK_PST,
-        QUEEN_PST,
-        KING_END_PST
-    };
-
-    return EG_TABLES[(int)pt][idx];
-}
-
-// ---------------------------------------------------------
-// Incremental Evaluation State
-// ---------------------------------------------------------
-
-EvalState init_eval_state(Board& board)
-{
-    EvalState st;
-
-    st.material = 0;
-    st.mg_pst = 0;
-    st.eg_pst = 0;
-
-    st.phase = 0;
-
-    for(int i = 0; i < 64; i++)
-    {
-        Piece p = board.at(Square(i));
-
-        if(p.type() == PieceType::NONE)
-            continue;
-
-
-        int sign =
-            p.color() == Color::WHITE ? 1 : -1;
-
-
-        st.material +=
-            sign * SEE_VAL[(int)p.type()];
-
-
-        int idx = pst_idx(p.color(), i);
-
-        st.mg_pst +=
-            sign * mg_pst(p.type(), idx);
-
-        st.eg_pst +=
-            sign * eg_pst(p.type(), idx);
-
-
-        if(p.type() == PieceType::BISHOP)
-        {
-            if(p.color() == Color::WHITE)
-                st.white_bishops++;
-            else
-                st.black_bishops++;
-        }
-
-
-        if (p.type() == PieceType::KNIGHT || p.type() == PieceType::BISHOP)
-            st.phase += 1;
-        else if (p.type() == PieceType::ROOK)
-            st.phase += 2;
-        else if (p.type() == PieceType::QUEEN)
-            st.phase += 4;
-    }
-
-
-    st.phase = std::min(24, st.phase);
-
-    return st;
-}
-
-// Incremental update on make(): call BEFORE board.makeMove(m).
-// Snapshots the current EvalState into eval_history[ply] for later restore,
-// then applies the delta for moving piece / capture / promotion / castling rook.
-void update_eval_make(Board& board, Move m, EvalState& st, int ply)
-{
-    eval_history[ply] =
-    {
-        st.material,
-        st.mg_pst,
-        st.eg_pst,
-        st.phase,
-        st.white_bishops,
-        st.black_bishops
-    };
-
-    Piece  piece = board.at(m.from());
-    Color  color = piece.color();
-    int    sign  = (color == Color::WHITE) ? 1 : -1;
-
-    int from = m.from().index();
-    int to   = m.to().index();
-
-    bool is_promotion = (m.typeOf() == Move::PROMOTION);
-    bool is_enpassant = (m.typeOf() == Move::ENPASSANT);
-    bool is_castling  = (m.typeOf() == Move::CASTLING);
-
-    PieceType moving_type = piece.type();
-
-    // ---- Moving piece PST ----
-    // (For promotions the pawn simply leaves 'from'; the promoted piece's
-    //  PST contribution at 'to' is added in the Promotion section below.)
-    st.mg_pst -= sign * mg_pst(moving_type, pst_idx(color, from));
-    st.eg_pst -= sign * eg_pst(moving_type, pst_idx(color, from));
-
-    if (!is_promotion)
-    {
-        // Castling is encoded king-to-rook; the king finishes on c/g, not a/h.
-        const int pst_to = is_castling
-            ? Square::castling_king_square(to > from, color).index()
-            : to;
-        st.mg_pst += sign * mg_pst(moving_type, pst_idx(color, pst_to));
-        st.eg_pst += sign * eg_pst(moving_type, pst_idx(color, pst_to));
-    }
-
-    // ---- Capture ----
-    if (board.isCapture(m))
-    {
-        int victim_idx = is_enpassant
-            ? (color == Color::WHITE ? to - 8 : to + 8)
-            : to;
-
-        Piece      victim       = board.at(Square(victim_idx));
-        Color      victim_color = victim.color();
-        int        victim_sign  = (victim_color == Color::WHITE) ? 1 : -1;
-        PieceType  victim_type  = victim.type();
-
-        st.material -= victim_sign * SEE_VAL[(int)victim_type];
-
-        st.mg_pst -= victim_sign * mg_pst(victim_type, pst_idx(victim_color, victim_idx));
-        st.eg_pst -= victim_sign * eg_pst(victim_type, pst_idx(victim_color, victim_idx));
-
-        if (victim_type == PieceType::BISHOP)
-        {
-            if (victim_color == Color::WHITE) st.white_bishops--;
-            else                              st.black_bishops--;
-        }
-
-        if (victim_type == PieceType::KNIGHT || victim_type == PieceType::BISHOP)
-            st.phase = std::max(0, st.phase - 1);
-        else if (victim_type == PieceType::ROOK)
-            st.phase = std::max(0, st.phase - 2);
-        else if (victim_type == PieceType::QUEEN)
-            st.phase = std::max(0, st.phase - 4);
-    }
-
-    // ---- Promotion ----
-    if (is_promotion)
-    {
-        PieceType promo_type = m.promotionType();
-
-        st.material -= sign * SEE_VAL[(int)PieceType::PAWN];
-        st.material += sign * SEE_VAL[(int)promo_type];
-
-        st.mg_pst += sign * mg_pst(promo_type, pst_idx(color, to));
-        st.eg_pst += sign * eg_pst(promo_type, pst_idx(color, to));
-
-        if (promo_type == PieceType::BISHOP)
-        {
-            if (color == Color::WHITE) st.white_bishops++;
-            else                       st.black_bishops++;
-        }
-
-        if (promo_type == PieceType::KNIGHT || promo_type == PieceType::BISHOP)
-            st.phase = std::min(24, st.phase + 1);
-        else if (promo_type == PieceType::ROOK)
-            st.phase = std::min(24, st.phase + 2);
-        else if (promo_type == PieceType::QUEEN)
-            st.phase = std::min(24, st.phase + 4);
-    }
-
-    // ---- Castling: rook also moves (king PST already handled above) ----
-    if (is_castling)
-    {
-        bool kingside = to > from;
-        int  rook_from, rook_to;
-
-        if (color == Color::WHITE) { rook_from = kingside ? 7  : 0;  rook_to = kingside ? 5  : 3;  }
-        else                       { rook_from = kingside ? 63 : 56; rook_to = kingside ? 61 : 59; }
-
-        st.mg_pst -= sign * mg_pst(PieceType::ROOK, pst_idx(color, rook_from));
-        st.eg_pst -= sign * eg_pst(PieceType::ROOK, pst_idx(color, rook_from));
-
-        st.mg_pst += sign * mg_pst(PieceType::ROOK, pst_idx(color, rook_to));
-        st.eg_pst += sign * eg_pst(PieceType::ROOK, pst_idx(color, rook_to));
-    }
-}
-
-// Incremental restore on unmake(): call AFTER board.unmakeMove(m).
-void update_eval_unmake(EvalState& st, int ply)
-{
-    st.material = eval_history[ply].material;
-
-    st.mg_pst = eval_history[ply].mg_pst;
-    st.eg_pst = eval_history[ply].eg_pst;
-
-    st.phase = eval_history[ply].phase;
-
-    st.white_bishops = eval_history[ply].white_bishops;
-    st.black_bishops = eval_history[ply].black_bishops;
 }
 
 struct MatSig
@@ -1024,596 +784,47 @@ int endgame_knowledge(Board& board, const MatSig& m)
     }
 }
 
-inline bool is_passed_white(int sq, uint64_t bp)
-{
-    return (bp & PawnPassedMask[sq][0]) == 0;
-}
-
-inline bool is_passed_black(int sq, uint64_t wp)
-{
-    return (wp & PawnPassedMask[sq][1]) == 0;
-}
-
-struct PawnScoreSplit { int mg; int eg; };
-PawnScoreSplit compute_passed_pawn_bonus(Board& board) {
-    int mg_bonus = 0, eg_bonus = 0;
-    uint64_t wp = board.pieces(PieceType::PAWN, Color::WHITE).getBits();
-    uint64_t bp = board.pieces(PieceType::PAWN, Color::BLACK).getBits();
-    
-    auto is_blocked = [&](int sq, Color side) {
-        int push = (side == Color::WHITE) ? 8 : -8;
-        return (board.occ().getBits() & (1ULL << (sq + push))) != 0;
-    };
-
-    uint64_t w_passed_mask = 0;
-    uint64_t b_passed_mask = 0;
-    
-        uint64_t bits = wp;
-    while (bits) {
-        int i = pop_lsb(bits);
-        if (is_passed_white(i, bp)) w_passed_mask |= (1ULL << i);
-    }
-        bits = bp;
-    while (bits) {
-        int i = pop_lsb(bits);
-        if (is_passed_black(i, wp)) b_passed_mask |= (1ULL << i);
-    }
-
-    static const int connected_bonus[8] = { 0, 0, 5, 10, 20, 35, 60, 0 };
-
-        bits = wp;
-    while (bits) {
-        int i = pop_lsb(bits); int rank = i >> 3; int file = i & 7;
-        if (w_passed_mask & (1ULL << i)) {
-            int base = 20 + rank * 15;
-            uint64_t adj_files = 0;
-            if (file > 0) adj_files |= (FileA_Mask << (file - 1));
-            if (file < 7) adj_files |= (FileA_Mask << (file + 1));
-            uint64_t adjacent_passers = adj_files & w_passed_mask;
-            bool is_connected = false;
-            
-            // INNER LOOP — also convert this one
-            while (adjacent_passers) {
-                int neighbor_sq = pop_lsb(adjacent_passers);
-                if (std::abs(rank - (neighbor_sq >> 3)) <= 1) { 
-                    is_connected = true;
-                    break;
-                }
-            }
-            
-            if (is_connected) base += connected_bonus[rank]; 
-            mg_bonus += base; eg_bonus += base;
-        }
-    }
-
-           bits = bp;
-    while (bits) {
-        int i = pop_lsb(bits); int rank = 7 - (i >> 3); int file = i & 7;
-        if (b_passed_mask & (1ULL << i)) {
-            int base = 20 + rank * 15;
-            uint64_t adj_files = 0;
-            if (file > 0) adj_files |= (FileA_Mask << (file - 1));
-            if (file < 7) adj_files |= (FileA_Mask << (file + 1));
-            uint64_t adjacent_passers = adj_files & b_passed_mask;
-            bool is_connected = false;
-            while (adjacent_passers) {
-                int neighbor_sq = pop_lsb(adjacent_passers);
-                if (std::abs((i >> 3) - (neighbor_sq >> 3)) <= 1) { 
-                    is_connected = true;
-                    break;
-                }
-            }
-            if (is_connected) base += connected_bonus[rank]; 
-            mg_bonus -= base; eg_bonus -= base;
-        }
-    }
-    return {mg_bonus, eg_bonus};
-}
-
-int pawn_structure_bonus(Board& board) {
-    int score = 0;
-
-    uint64_t w = board.pieces(PieceType::PAWN, Color::WHITE).getBits();
-    uint64_t b = board.pieces(PieceType::PAWN, Color::BLACK).getBits();
-
-    uint64_t ww = w;
-    while (ww) {
-        int sq = pop_lsb(ww);
-        int file = sq & 7;
-
-        // Doubled pawns
-        if (w & (FileA_Mask << file) & ~(1ULL << sq))
-            score -= 10;
-
-        // Isolated pawns
-        uint64_t adj = 0;
-        if (file > 0) adj |= (FileA_Mask << (file - 1));
-        if (file < 7) adj |= (FileA_Mask << (file + 1));
-
-        if ((w & adj) == 0)
-            score -= 12;
-    }
-
-    uint64_t bb = b;
-    while (bb) {
-        int sq = pop_lsb(bb);
-        int file = sq & 7;
-
-        // Doubled pawns
-        if (b & (FileA_Mask << file) & ~(1ULL << sq))
-            score += 10;
-
-        // Isolated pawns
-        uint64_t adj = 0;
-        if (file > 0) adj |= (FileA_Mask << (file - 1));
-        if (file < 7) adj |= (FileA_Mask << (file + 1));
-
-        if ((b & adj) == 0)
-            score += 12;
-    }
-
-    return score;
-}
-
-inline int nearest_manhattan_to_pawns(Bitboard pawns, Square king) {
-    int best = 8;
-    uint64_t bits = pawns.getBits();
-    while (bits) {
-        int sq = pop_lsb(bits);
-        best = std::min(best, manhattan(king, Square(sq)));
-    }
-    return best;
-}
-
-int mobility_eval(Board& board, int phase) {
-    const int knight_cap = 6, bishop_cap = 7, rook_cap = 6, queen_cap = 8;
-    const int knight_w = ((2 * phase + 1 * (24 - phase)) * 2) / 24; 
-    const int bishop_w = ((2 * phase + 1 * (24 - phase)) * 2) / 24; 
-    const int rook_w   = 2;                                     
-    const int queen_w  = (1 * (24 - phase) * 2) / 24;                      
-    int score = 0;
-    Bitboard occ = board.occ();
-    for (Color side : {Color::WHITE, Color::BLACK}) {
-        int side_score = 0;
-        Bitboard own_occ = board.pieces(PieceType::PAWN, side) | 
-                           board.pieces(PieceType::KNIGHT, side) | 
-                           board.pieces(PieceType::BISHOP, side) | 
-                           board.pieces(PieceType::ROOK, side) | 
-                           board.pieces(PieceType::QUEEN, side) | 
-                           board.pieces(PieceType::KING, side);
-        uint64_t knights = board.pieces(PieceType::KNIGHT, side).getBits();
-        while (knights) {
-            int sq = pop_lsb(knights);
-            side_score += std::min(knight_cap, popcount(attacks::knight(Square(sq)) & ~own_occ)) * knight_w;
-        }
-        uint64_t bishops = board.pieces(PieceType::BISHOP, side).getBits();
-        while (bishops) {
-            int sq = pop_lsb(bishops);
-            side_score += std::min(bishop_cap, popcount(attacks::bishop(Square(sq), occ) & ~own_occ)) * bishop_w;
-        }
-        uint64_t rooks = board.pieces(PieceType::ROOK, side).getBits();
-        while (rooks) {
-            int sq = pop_lsb(rooks);
-            side_score += std::min(rook_cap, popcount(attacks::rook(Square(sq), occ) & ~own_occ)) * rook_w;
-        }
-        uint64_t queens = board.pieces(PieceType::QUEEN, side).getBits();
-        while (queens) {
-            int sq = pop_lsb(queens);
-            side_score += std::min(queen_cap, popcount(attacks::queen(Square(sq), occ) & ~own_occ)) * queen_w;
-        }
-        score += (side == Color::WHITE) ? side_score : -side_score;
-    }
-    return score;
-}
-
-inline uint64_t fill_down(uint64_t x) { x |= x >> 8; x |= x >> 16; x |= x >> 32; return x; }
-inline uint64_t fill_up(uint64_t x)   { x |= x << 8; x |= x << 16; x |= x << 32; return x; }
-inline uint64_t pawn_attacks_bb(uint64_t p, int c) {
-    return c == 0 ? (((p & ~FileA_Mask) << 7) | ((p & ~FileH_Mask) << 9))
-                  : (((p & ~FileA_Mask) >> 9) | ((p & ~FileH_Mask) >> 7));
-}
-
-// Pawn-structure terms that are cached in the pawn hash: connected (supported /
-// phalanx) pawns and backward pawns.
-PawnScoreSplit pawn_extra_bonus(uint64_t wp, uint64_t bp)
-{
-    static const int conn[8] = { 0, 0, 3, 5, 9, 17, 30, 0 };
-    const uint64_t pawns[2]    = { wp, bp };
-    const uint64_t pawn_att[2] = { pawn_attacks_bb(wp, 0), pawn_attacks_bb(bp, 1) };
-    int mg = 0, eg = 0;
-    for (int c = 0; c < 2; ++c)
-    {
-        const int sign = (c == 0) ? 1 : -1;
-        const uint64_t own = pawns[c];
-        uint64_t bits = own;
-        while (bits)
-        {
-            const int sq = pop_lsb(bits);
-            const int r  = (c == 0) ? (sq >> 3) : 7 - (sq >> 3);
-            const uint64_t bit = 1ULL << sq;
-            const bool supp = (pawn_att[c] & bit) != 0;
-            const uint64_t neigh = ((bit << 1) & ~FileA_Mask) | ((bit >> 1) & ~FileH_Mask);
-            const bool phalanx = (own & neigh) != 0;
-            if (supp || phalanx)
-            {
-                int v = conn[r];
-                if (phalanx) v += v / 2;
-                if (supp)    v += 3;
-                mg += sign * v;
-                eg += sign * (v * (r + 1)) / 5;
-            }
-            else
-            {
-                const int file = sq & 7;
-                uint64_t adj = 0;
-                if (file > 0) adj |= FileA_Mask << (file - 1);
-                if (file < 7) adj |= FileA_Mask << (file + 1);
-                if ((own & adj) && !(own & PawnSupportMask[sq][c]))
-                {
-                    const int stop = (c == 0) ? sq + 8 : sq - 8;
-                    if (pawn_att[1 - c] & (1ULL << stop)) { mg -= sign * 9; eg -= sign * 12; }
-                }
-            }
-        }
-    }
-    return { mg, eg };
-}
-
-// Piece-activity terms: safe mobility, outposts, king-zone attack pressure and threats.
-PawnScoreSplit eval_pieces(Board& board)
-{
-    const uint64_t occ = board.occ().getBits();
-    const uint64_t pawns[2] = { board.pieces(PieceType::PAWN, Color::WHITE).getBits(),
-                                board.pieces(PieceType::PAWN, Color::BLACK).getBits() };
-    const uint64_t pawn_att[2] = { pawn_attacks_bb(pawns[0], 0), pawn_attacks_bb(pawns[1], 1) };
-    // squares that enemy pawns can attack now or after advancing (outposts must avoid these)
-    const uint64_t pawn_span[2] = { fill_up(pawn_att[0]), fill_down(pawn_att[1]) };
-    int mg = 0, eg = 0;
-
-    for (int c = 0; c < 2; ++c)
-    {
-        const Color us   = (c == 0) ? Color::WHITE : Color::BLACK;
-        const Color them = (c == 0) ? Color::BLACK : Color::WHITE;
-        const int sign = (c == 0) ? 1 : -1;
-        const int e = 1 - c;
-        const int ksq_them = board.kingSq(them).index();
-        const int ksq_us   = board.kingSq(us).index();
-        const uint64_t zone = attacks::king(Square(ksq_them)).getBits() | (1ULL << ksq_them);
-        const uint64_t area = ~(pawns[c] | (1ULL << ksq_us) | pawn_att[e]);
-        int attackers = 0, weight = 0, ring = 0;
-        int smg = 0, seg = 0;
-        uint64_t minor_att = 0, rook_att = 0;
-
-        uint64_t b = board.pieces(PieceType::KNIGHT, us).getBits();
-        while (b)
-        {
-            const int sq = pop_lsb(b);
-            const uint64_t att = attacks::knight(Square(sq)).getBits();
-            minor_att |= att;
-            const int m = popcount(att & area);
-            smg += (m - 4) * 4; seg += (m - 4) * 4;
-            if (att & zone) { attackers++; weight += 2; ring += popcount(att & zone); }
-            const int rr = (c == 0) ? (sq >> 3) : 7 - (sq >> 3);
-            if (rr >= 3 && rr <= 5 && ((pawn_att[c] >> sq) & 1) && !((pawn_span[e] >> sq) & 1))
-            { smg += 22; seg += 12; }
-        }
-        b = board.pieces(PieceType::BISHOP, us).getBits();
-        while (b)
-        {
-            const int sq = pop_lsb(b);
-            const uint64_t att = attacks::bishop(Square(sq), Bitboard(occ)).getBits();
-            minor_att |= att;
-            const int m = popcount(att & area);
-            smg += (m - 6) * 4; seg += (m - 6) * 5;
-            if (att & zone) { attackers++; weight += 2; ring += popcount(att & zone); }
-            const int rr = (c == 0) ? (sq >> 3) : 7 - (sq >> 3);
-            if (rr >= 3 && rr <= 5 && ((pawn_att[c] >> sq) & 1) && !((pawn_span[e] >> sq) & 1))
-            { smg += 10; seg += 6; }
-        }
-        b = board.pieces(PieceType::ROOK, us).getBits();
-        while (b)
-        {
-            const int sq = pop_lsb(b);
-            const uint64_t att = attacks::rook(Square(sq), Bitboard(occ)).getBits();
-            rook_att |= att;
-            const int m = popcount(att & area);
-            smg += (m - 6) * 2; seg += (m - 6) * 4;
-            if (att & zone) { attackers++; weight += 3; ring += popcount(att & zone); }
-        }
-        b = board.pieces(PieceType::QUEEN, us).getBits();
-        const bool has_queen = (b != 0);
-        while (b)
-        {
-            const int sq = pop_lsb(b);
-            const uint64_t att = attacks::queen(Square(sq), Bitboard(occ)).getBits();
-            const int m = std::min(18, popcount(att & area));
-            smg += (m - 10) * 1; seg += (m - 10) * 3;
-            if (att & zone) { attackers++; weight += 5; ring += popcount(att & zone); }
-        }
-
-        // king-zone pressure (needs at least two attacking pieces)
-        if (attackers >= 2)
-        {
-            int units = weight + ring;
-            if (!has_queen) units = units * 2 / 3;
-            smg += std::min(units * units / 4, 300);
-        }
-
-        // threats against enemy pieces
-        const uint64_t en_minor = board.pieces(PieceType::KNIGHT, them).getBits() | board.pieces(PieceType::BISHOP, them).getBits();
-        const uint64_t en_rook  = board.pieces(PieceType::ROOK, them).getBits();
-        const uint64_t en_queen = board.pieces(PieceType::QUEEN, them).getBits();
-        smg += popcount(pawn_att[c] & en_minor) * 24; seg += popcount(pawn_att[c] & en_minor) * 20;
-        smg += popcount(pawn_att[c] & en_rook)  * 36; seg += popcount(pawn_att[c] & en_rook)  * 30;
-        smg += popcount(pawn_att[c] & en_queen) * 44; seg += popcount(pawn_att[c] & en_queen) * 36;
-        smg += popcount(minor_att & en_rook)    * 22; seg += popcount(minor_att & en_rook)    * 18;
-        smg += popcount(minor_att & en_queen)   * 30; seg += popcount(minor_att & en_queen)   * 24;
-        smg += popcount(rook_att  & en_queen)   * 24; seg += popcount(rook_att  & en_queen)   * 20;
-
-        mg += sign * smg; eg += sign * seg;
-    }
-    return { mg, eg };
-}
-
-// Scale the evaluation of drawish endings (opposite bishops, no-pawn small edges).
-int scale_endgame(Board& board, int score)
-{
-    const uint64_t wp = board.pieces(PieceType::PAWN, Color::WHITE).getBits();
-    const uint64_t bp = board.pieces(PieceType::PAWN, Color::BLACK).getBits();
-    const int wn = (int)board.pieces(PieceType::KNIGHT, Color::WHITE).count();
-    const int bn = (int)board.pieces(PieceType::KNIGHT, Color::BLACK).count();
-    const int wb = (int)board.pieces(PieceType::BISHOP, Color::WHITE).count();
-    const int bb = (int)board.pieces(PieceType::BISHOP, Color::BLACK).count();
-    const int wr = (int)board.pieces(PieceType::ROOK,   Color::WHITE).count();
-    const int br = (int)board.pieces(PieceType::ROOK,   Color::BLACK).count();
-    const int wq = (int)board.pieces(PieceType::QUEEN,  Color::WHITE).count();
-    const int bq = (int)board.pieces(PieceType::QUEEN,  Color::BLACK).count();
-
-    // opposite-coloured bishops
-    if (wb == 1 && bb == 1 && wq == 0 && bq == 0)
-    {
-        const int ws = board.pieces(PieceType::BISHOP, Color::WHITE).lsb();
-        const int bs = board.pieces(PieceType::BISHOP, Color::BLACK).lsb();
-        const bool opposite = (((ws & 7) + (ws >> 3)) & 1) != (((bs & 7) + (bs >> 3)) & 1);
-        if (opposite)
-        {
-            if (wn + bn + wr + br == 0) return score / 2;
-            if (wn + bn == 0 && wr == 1 && br == 1) return score * 3 / 4;
-        }
-    }
-
-    // the side that is ahead has no pawns and only a small material edge: mostly drawn
-    const int wnp = wn * SEE_VAL[1] + wb * SEE_VAL[2] + wr * SEE_VAL[3] + wq * SEE_VAL[4];
-    const int bnp = bn * SEE_VAL[1] + bb * SEE_VAL[2] + br * SEE_VAL[3] + bq * SEE_VAL[4];
-    if (score > 0 && wp == 0 && wnp - bnp <= SEE_VAL[2]) return score / 8;
-    if (score < 0 && bp == 0 && bnp - wnp <= SEE_VAL[2]) return score / 8;
-    // two knights cannot force mate against a bare king
-    if (score > 0 && wp == 0 && bp == 0 && wb + wr + wq == 0 && wn == 2 && bnp == 0) return score / 16;
-    if (score < 0 && bp == 0 && wp == 0 && bb + br + bq == 0 && bn == 2 && wnp == 0) return score / 16;
-    return score;
-}
-
-int rook_activity_bonus(Board& board, int phase) {
-    int score = 0;
-    uint64_t wp = board.pieces(PieceType::PAWN, Color::WHITE).getBits();
-    uint64_t bp = board.pieces(PieceType::PAWN, Color::BLACK).getBits();
-    uint8_t white_pawn_files = 0, black_pawn_files = 0;
-    for (int f = 0; f < 8; ++f) {
-    if (wp & file_mask(f)) white_pawn_files |= (1u << f);
-    if (bp & file_mask(f)) black_pawn_files |= (1u << f);
-}
-    int seventh_rank_bonus = (8 * phase + 12 * (24 - phase)) / 24;
-    for (Color side : {Color::WHITE, Color::BLACK}) {
-        uint64_t rooks = board.pieces(PieceType::ROOK, side).getBits();
-                while (rooks) {
-            int i = pop_lsb(rooks);
-            Square sq(i);
-            int  file          = (int)sq.file();
-            bool friendly_pawn = (side == Color::WHITE) ? (white_pawn_files & (1u << file)) : (black_pawn_files & (1u << file));
-            bool enemy_pawn    = (side == Color::WHITE) ? (black_pawn_files & (1u << file)) : (white_pawn_files & (1u << file));
-            int piece_score = 0;
-            if (!friendly_pawn && !enemy_pawn) piece_score += 12;
-            else if (!friendly_pawn && enemy_pawn) piece_score += 7;
-            int rank = (int)sq.rank();
-            if ((side == Color::WHITE && rank == 6) || (side == Color::BLACK && rank == 1))
-                piece_score += seventh_rank_bonus;
-            score += (side == Color::WHITE) ? piece_score : -piece_score;
-        }
-    }
-    return score;
-}
-
-int rook_behind_passed_pawn_bonus(Board& board, int phase) {
-    if (phase > 8) return 0;
-    int score = 0;
-    uint64_t wp = board.pieces(PieceType::PAWN, Color::WHITE).getBits();
-    uint64_t bp = board.pieces(PieceType::PAWN, Color::BLACK).getBits();
-    uint64_t wr = board.pieces(PieceType::ROOK, Color::WHITE).getBits();
-    uint64_t br = board.pieces(PieceType::ROOK, Color::BLACK).getBits();
-    
-    // White passers: rook behind = same file, lower rank
-    uint64_t w_passers = wp;
-    while (w_passers) {
-        int p = pop_lsb(w_passers);
-        if (is_passed_white(p, bp)) {
-            int file = p & 7;
-            int rank = p >> 3;
-            uint64_t file_mask = FileA_Mask << file;
-            uint64_t behind_mask = (1ULL << p) - 1;  // all bits below rank
-            if (wr & file_mask & behind_mask) score += 22;
-        }
-    }
-    
-    // Black passers: rook behind = same file, higher rank
-    uint64_t b_passers = bp;
-    while (b_passers) {
-        int p = pop_lsb(b_passers);
-        if (is_passed_black(p, wp)) {
-            int file = p & 7;
-            int rank = p >> 3;
-            uint64_t file_mask = FileA_Mask << file;
-            uint64_t ahead_mask = ~((1ULL << (p + 1)) - 1);  // all bits above rank
-            if (br & file_mask & ahead_mask) score -= 22;
-        }
-    }
-    
-    return score;
-}
-
-int endgame_king_activity_bonus(Board& board, int phase) {
-    Square wk = board.kingSq(Color::WHITE);
-    Square bk = board.kingSq(Color::BLACK);
-    int score = 0;
-    score += std::min(55, (7 - center_distance(wk)) * 10);
-    score -= std::min(55, (7 - center_distance(bk)) * 10);
-    int dist = manhattan(wk, bk);
-    if (dist <= 3) score += (board.sideToMove() == Color::WHITE) ? 22 : -22;
-    Bitboard wp = board.pieces(PieceType::PAWN, Color::WHITE);
-    Bitboard bp = board.pieces(PieceType::PAWN, Color::BLACK);
-    if (wp) { int d = nearest_manhattan_to_pawns(wp, wk); if (d <= 4) score += (5 - d) * 18; }
-    if (bp) { int d = nearest_manhattan_to_pawns(bp, bk); if (d <= 4) score -= (5 - d) * 18; }
-    return score;
-}
-int total_pieces(Board& board) {
-    int count = 0;
-    for (auto pt : {PieceType::KNIGHT, PieceType::BISHOP, PieceType::ROOK, PieceType::QUEEN}) {
-        count += (int)board.pieces(pt, Color::WHITE).count();
-        count += (int)board.pieces(pt, Color::BLACK).count();
-    }
-    return count;
-}
+#include "eval.hpp"
 
 int evaluate(Board& board, int ply) {
     (void)ply;
-    // Pure static evaluation: terminal states (mate / stalemate / repetition /
-    // 50-move / insufficient material) are detected by the search itself.
-    // (Calling board.isGameOver() here generated every legal move per eval.)
-    if (eval_state.phase <= 6) {
-        // elementary endgames only exist at very low phase
-        MatSig material = get_material(board);
-        int eg = endgame_knowledge(board, material);
-        if (eg != 0)
-            return (board.sideToMove() == Color::WHITE) ? eg : -eg;
+    const bool white = board.sideToMove() == Color::WHITE;
+    const int npc = (board.occ() ^ board.pieces(PieceType::PAWN)).count() - 2;
+    if (npc <= 2) {   // elementary mating endgames
+        const int eg = endgame_knowledge(board, get_material(board));
+        if (eg != 0) return white ? eg : -eg;
     }
-
-    int phase = std::min(24, eval_state.phase);
-    int mg_score = 0, eg_score = 0;
-    mg_score += (board.sideToMove() == Color::WHITE) ? LimeTigerConfig::TEMPO_BONUS : -LimeTigerConfig::TEMPO_BONUS;
-    
-    uint64_t white_pawns = board.pieces(PieceType::PAWN, Color::WHITE).getBits();
-    uint64_t black_pawns = board.pieces(PieceType::PAWN, Color::BLACK).getBits();
-    uint64_t pawn_key    = (white_pawns * 0x9e3779b97f4a7c15ULL) ^ (black_pawns * 0xc2b2ae3d27d4eb4fULL);
-    int      pawn_index  = (int)(pawn_key >> 46);   // high bits (low bits of a product are poorly mixed)
-    int pawn_mg = 0, pawn_eg = 0;
-    
-    if (pawn_table[pawn_index].valid && pawn_table[pawn_index].key == pawn_key) {
-        pawn_mg = pawn_table[pawn_index].mg_score;
-        pawn_eg = pawn_table[pawn_index].eg_score;
-    } else {
-        auto passed = compute_passed_pawn_bonus(board);
-        int ps = pawn_structure_bonus(board);
-        
-        // --- LOCAL FILE MASKS FOR PAWN LEVERS ---
-        const uint64_t A_FILE = 0x0101010101010101ULL;
-        const uint64_t H_FILE = 0x8080808080808080ULL;
-
-        // --- PAWN LEVERS INJECTION ---
-        uint64_t white_attacks = ((white_pawns & ~H_FILE) << 9) | ((white_pawns & ~A_FILE) << 7);
-        uint64_t black_attacks = ((black_pawns & ~A_FILE) >> 9) | ((black_pawns & ~H_FILE) >> 7);
-
-        int white_levers = __builtin_popcountll(white_attacks & black_pawns);
-        int black_levers = __builtin_popcountll(black_attacks & white_pawns);
-
-        int lever_mg = (white_levers - black_levers) * 24;
-        int lever_eg = (white_levers - black_levers) * 6;
-        // ---------------------------------------------
-
-        auto extra = pawn_extra_bonus(white_pawns, black_pawns);
-        pawn_mg = ps + passed.mg + lever_mg + extra.mg;
-        pawn_eg = ps + (passed.eg * 160 / 100) + lever_eg + extra.eg;
-        
-        pawn_table[pawn_index].key     = pawn_key;
-        pawn_table[pawn_index].mg_score = static_cast<int16_t>(pawn_mg);
-        pawn_table[pawn_index].eg_score = static_cast<int16_t>(pawn_eg);
-        pawn_table[pawn_index].valid    = true;
-    }
-
-    mg_score += pawn_mg; 
-    eg_score += pawn_eg; 
-
-    uint64_t wp_bits = white_pawns;
-    while (wp_bits) {
-        int i = pop_lsb(wp_bits);
-        if (is_passed_white(i, black_pawns)) {
-            int dist_enemy  = manhattan(Square(i), board.kingSq(Color::BLACK));
-            int dist_friend = manhattan(Square(i), board.kingSq(Color::WHITE));
-            int proximity_bonus = (7 - dist_friend) * 5;
-            int proximity_penalty = (7 - dist_enemy) * 6;
-            mg_score += proximity_bonus - proximity_penalty;
-            eg_score += proximity_bonus - proximity_penalty;
-            if (board.occ().getBits() & (1ULL << (i + 8))) { mg_score -= 50; eg_score -= 80; }
-        }
-    }
-
-    uint64_t bp_bits = black_pawns;
-    while (bp_bits) {
-        int i = pop_lsb(bp_bits);
-        if (is_passed_black(i, white_pawns)) {
-            int dist_enemy  = manhattan(Square(i), board.kingSq(Color::WHITE));
-            int dist_friend = manhattan(Square(i), board.kingSq(Color::BLACK));
-            int proximity_bonus = (7 - dist_friend) * 5;
-            int proximity_penalty = (7 - dist_enemy) * 6;
-            mg_score -= (proximity_bonus - proximity_penalty);
-            eg_score -= (proximity_bonus - proximity_penalty);
-            if (board.occ().getBits() & (1ULL << (i - 8))) { mg_score += 50; eg_score += 80; }
-        }
-    }
-
-  // --------------------------------------------------
-// Material
-// (currently computed once here;
-// later this becomes fully incremental)
-// --------------------------------------------------
-
-mg_score += eval_state.material + eval_state.mg_pst;
-eg_score += eval_state.material + eval_state.eg_pst;
-
-    int white_bishops = eval_state.white_bishops;
-    int black_bishops = eval_state.black_bishops;
-    if (white_bishops >= 2) { mg_score += 35; eg_score += 55; }
-    if (black_bishops >= 2) { mg_score -= 35; eg_score -= 55; }
-
-    int white_shield = king_shield_safety(board, Color::WHITE);
-    int black_shield = king_shield_safety(board, Color::BLACK);
-    mg_score -= white_shield;
-    mg_score += black_shield;
-    eg_score -= (white_shield * 40) / 100;
-    eg_score += (black_shield * 40) / 100;
-    
-    eg_score += endgame_king_activity_bonus(board, phase);
-    mg_score += king_safety_bonus(board);
-    mg_score += rook_activity_bonus(board, phase);
-    eg_score += rook_behind_passed_pawn_bonus(board, phase);
-
-    {
-        auto pe = eval_pieces(board);
-        mg_score += pe.mg; eg_score += pe.eg;
-    }
-
-    int blended = ((mg_score * phase) + (eg_score * (24 - phase))) / 24;
-    if (phase <= 10) blended = scale_endgame(board, blended);
-
-    return (board.sideToMove() == Color::WHITE) ? blended : -blended;
-}
-
-int game_phase(Board& board) {
-    return (int)board.pieces(PieceType::KNIGHT, Color::WHITE).count() * 1 + (int)board.pieces(PieceType::KNIGHT, Color::BLACK).count() * 1
-         + (int)board.pieces(PieceType::BISHOP, Color::WHITE).count() * 1 + (int)board.pieces(PieceType::BISHOP, Color::BLACK).count() * 1
-         + (int)board.pieces(PieceType::ROOK,   Color::WHITE).count() * 2 + (int)board.pieces(PieceType::ROOK,   Color::BLACK).count() * 2
-         + (int)board.pieces(PieceType::QUEEN,  Color::WHITE).count() * 4 + (int)board.pieces(PieceType::QUEEN,  Color::BLACK).count() * 4;
+    const int v = steval::eval_white(board);
+    return white ? v : -v;
 }
 
 struct ScoredMove { Move move; int score; };
+
+struct CorrIdx { int p, w, b; };
+inline CorrIdx corr_index(Board& board) {
+    auto mix = [](uint64_t a, uint64_t b) { return (int)(((a * 0x9e3779b97f4a7c15ULL) ^ (b * 0xc2b2ae3d27d4eb4fULL)) >> 50); };
+    auto np = [&](Color c) {
+        return mix(board.pieces(PieceType::KNIGHT, c).getBits() | (board.pieces(PieceType::ROOK, c).getBits() << 1) | board.pieces(PieceType::KING, c).getBits(),
+                   board.pieces(PieceType::BISHOP, c).getBits() | (board.pieces(PieceType::QUEEN, c).getBits() << 1));
+    };
+    return { mix(board.pieces(PieceType::PAWN, Color::WHITE).getBits(), board.pieces(PieceType::PAWN, Color::BLACK).getBits()),
+             np(Color::WHITE), np(Color::BLACK) };
+}
+inline int correct_eval(Board& board, int raw) {
+    const int s = board.sideToMove() == Color::WHITE ? 0 : 1;
+    const CorrIdx i = corr_index(board);
+    const int c = (2 * corr_pawn[s][i.p] + corr_np[0][s][i.w] + corr_np[1][s][i.b]) / 1024;
+    // fade towards zero as the fifty-move counter rises
+    const int v = raw * (200 - std::min<int>(100, board.halfMoveClock())) / 200;
+    return std::clamp(v + c, -8900, 8900);
+}
+inline void update_correction(Board& board, int diff, int depth) {
+    const int s = board.sideToMove() == Color::WHITE ? 0 : 1;
+    const CorrIdx i = corr_index(board);
+    const int w = std::min(depth + 1, 16);
+    auto upd = [&](int& v) { v = std::clamp((v * (256 - w) + std::clamp(diff, -256, 256) * 256 * w) / 256, -64 * 256, 64 * 256); };
+    upd(corr_pawn[s][i.p]); upd(corr_np[0][s][i.w]); upd(corr_np[1][s][i.b]);
+}
 
 // Lazy selection sort step: bring the best remaining move to position i.
 inline void pick_best(ScoredMove* sm, int i, int n) {
@@ -1676,14 +887,16 @@ int quiescence(Board& board, int alpha, int beta, int ply, int qdepth) {
         if (qtte.type == BETA  && qtte.score >= beta)  return qtte.score;
         if (qtte.type == ALPHA && qtte.score <= alpha) return qtte.score;
     }
-    int stand_pat;
-    if (in_check)                                   stand_pat = -10000 + ply;
-    else if (q_hit && qtte.eval != VALUE_NONE)      stand_pat = qtte.eval;
-    else                                            stand_pat = evaluate(board, ply);
+    int stand_pat = -10000 + ply, raw_eval = VALUE_NONE;
+    if (!in_check) {
+        raw_eval  = (q_hit && qtte.eval != VALUE_NONE) ? qtte.eval : evaluate(board, ply);
+        stand_pat = correct_eval(board, raw_eval);
+    }
+    Move q_best = Move::NO_MOVE;
     int best = stand_pat;
     if (!in_check) {
         if (stand_pat >= beta) {
-            if (!q_hit) tt_store(board.hash(), Move::NO_MOVE, stand_pat, 0, BETA, ply, stand_pat);
+            if (!q_hit) tt_store(board.hash(), Move::NO_MOVE, stand_pat, 0, BETA, ply, raw_eval);
             return stand_pat;
         }
         if (stand_pat > alpha) alpha = stand_pat;
@@ -1709,7 +922,7 @@ int quiescence(Board& board, int alpha, int beta, int ply, int qdepth) {
     }
     if (in_check && list.size() == 0) return -10000 + ply;
     ScoredMove scored[256];
-    score_moves(board, list, scored, Move::NO_MOVE, ply, nullptr, nullptr);
+    score_moves(board, list, scored, q_hit ? qtte.best_move : Move(Move::NO_MOVE), ply, nullptr, nullptr);
     for (int i = 0; i < list.size(); i++) {
         pick_best(scored, i, list.size());
         Move m = scored[i].move;
@@ -1721,23 +934,22 @@ int quiescence(Board& board, int alpha, int beta, int ply, int qdepth) {
             // losing captures (SEE < 0 is encoded in the ordering score)
             if (scored[i].score < 0) continue;
         }
-        update_eval_make(board, m, eval_state, ply);
         board.makeMove(m);
         int score = -quiescence(board, -beta, -alpha, ply + 1, qdepth + 1);
         board.unmakeMove(m);
-        update_eval_unmake(eval_state, ply);
         if (stop_search) return 0;
         if (score > best) {
             best = score;
+            if (score > alpha) q_best = m;
             if (score >= beta) {
-                tt_store(board.hash(), Move::NO_MOVE, score, 0, BETA, ply, in_check ? VALUE_NONE : stand_pat);
+                tt_store(board.hash(), m, score, 0, BETA, ply, raw_eval);
                 return score;
             }
             if (score > alpha) alpha = score;
         }
     }
     if (std::abs(best) < 9000)
-        tt_store(board.hash(), Move::NO_MOVE, best, 0, best > orig_alpha_q ? EXACT : ALPHA, ply, in_check ? VALUE_NONE : stand_pat);
+        tt_store(board.hash(), q_best, best, 0, best > orig_alpha_q ? EXACT : ALPHA, ply, raw_eval);
     return best;
 }
 
@@ -1795,8 +1007,12 @@ int pvs(Board& board,
     }
 
     const int side_idx = (board.sideToMove() == Color::WHITE) ? 1 : 0;
-    int static_eval = VALUE_NONE;
-    if (!in_check) static_eval = (tt_hit && tte.eval != VALUE_NONE) ? tte.eval : evaluate(board, ply);
+    int static_eval = VALUE_NONE, raw_eval = VALUE_NONE;
+    if (!in_check) {
+        raw_eval    = (tt_hit && tte.eval != VALUE_NONE) ? tte.eval : evaluate(board, ply);
+        static_eval = correct_eval(board, raw_eval);
+    }
+    if (ply + 1 < MAX_PLY) { killer_moves[ply + 1][0] = Move::NO_MOVE; killer_moves[ply + 1][1] = Move::NO_MOVE; }
     eval_stack[ply] = static_eval;
     // Pruning eval: refine the static eval with the hash score when the bound points the right way.
     int prune_eval = static_eval;
@@ -1819,7 +1035,7 @@ int pvs(Board& board,
         // Reverse futility pruning
         if (depth <= 6) {
             int margin = 110 * depth - (improving ? 70 : 0);
-            if (prune_eval - margin >= beta) return prune_eval - margin;
+            if (prune_eval - margin >= beta) return (prune_eval + beta) / 2;
         }
         // Razoring
         if (depth <= 3 && prune_eval + 200 + 150 * depth <= alpha) {
@@ -1868,16 +1084,14 @@ int pvs(Board& board,
                 const int mpc = piece_idx(board.at(m.from()));
                 move_stack[ply] = m; piece_stack[ply] = mpc;
                 game_history[game_ply++] = key;
-                update_eval_make(board, m, eval_state, ply);
                 board.makeMove(m);
                 int sc = -quiescence(board, -pc_beta, -pc_beta + 1, ply + 1, 0);
                 if (!stop_search && sc >= pc_beta)
                     sc = -pvs(board, -pc_beta, -pc_beta + 1, depth - 4, ply + 1, true, false, Move::NO_MOVE, !cut_node);
                 board.unmakeMove(m); game_ply--;
-                update_eval_unmake(eval_state, ply);
                 if (stop_search) return 0;
                 if (sc >= pc_beta) {
-                    tt_store(key, m, sc, depth - 3, BETA, ply, static_eval);
+                    tt_store(key, m, sc, depth - 3, BETA, ply, raw_eval);
                     return sc > 9000 ? beta : sc - (pc_beta - beta);
                 }
             }
@@ -1901,6 +1115,8 @@ int pvs(Board& board,
     ScoredMove scored[256];
     score_moves(board, list, scored, tt_move, ply, cont1, cont2);
 
+    bool board_tt_capture = false;
+    for (int i = 0; i < list.size(); i++) if (list[i] == tt_move) { board_tt_capture = board.isCapture(tt_move); break; }
     Move best_move = Move::NO_MOVE; int best_score = -999999;
     NodeType move_type = ALPHA; int moves_played = 0;
     Move quiet_tried[256]; int quiet_pc[256]; int quiets_tried_count = 0;
@@ -1947,8 +1163,8 @@ int pvs(Board& board,
                 if (m.typeOf() != Move::CASTLING && see(board, m) < -70 * depth) continue;
             }
             // prune clearly losing captures at low depth
-            if (is_capture && depth <= 4 && scored[i].score < -4000000 &&
-                scored[i].score + BAD_CAPTURE_BASE < -80 * depth && m != tt_move)
+            if (is_capture && depth <= 6 && scored[i].score < -4000000 &&
+                scored[i].score + BAD_CAPTURE_BASE < -90 * depth && m != tt_move)
                 continue;
         }
 
@@ -1978,10 +1194,10 @@ int pvs(Board& board,
         move_stack[ply] = m;
         piece_stack[ply] = mpc;
         game_history[game_ply++] = key;
-        update_eval_make(board, m, eval_state, ply);
         board.makeMove(m);
 
-        const int new_depth = depth - 1 + extension;
+        int new_depth = depth - 1 + extension;
+        const uint64_t nodes_before = is_root ? nodes.load(std::memory_order_relaxed) + local_nodes : 0;
         int score;
         int reduction = 0;
         if (moves_played == 1) {
@@ -1991,6 +1207,7 @@ int pvs(Board& board,
                 if (quiet_move && !gives_check && !pawn_push7 && moves_played >= (is_pv ? 5 : 4)) {
                     int r = lmr_table[std::clamp(depth, 0, 63)][std::clamp(moves_played, 0, 63)];
                     if (is_pv) r--;
+                    if (tt_move != Move::NO_MOVE && board_tt_capture) r++;
                     if (!improving) r++;
                     if (USE_CUTLMR && cut_node) r++;
                     if (m == killer_moves[ply][0] || m == killer_moves[ply][1]) r--;
@@ -2004,16 +1221,23 @@ int pvs(Board& board,
                 }
             }
             score = -pvs(board, -(alpha + 1), -alpha, new_depth - reduction, ply + 1, true, false, Move::NO_MOVE, true);
-            if (score > alpha && reduction > 0) score = -pvs(board, -(alpha + 1), -alpha, new_depth, ply + 1, true, false, Move::NO_MOVE, !cut_node);
+            if (score > alpha && reduction > 0) {
+                // a very strong reduced result earns one extra ply, a marginal one loses it
+                if (!is_root && score > best_score + 70 && ply < 2 * g_root_depth) new_depth++;
+                else if (score < best_score + new_depth && new_depth > reduction) new_depth--;
+                score = -pvs(board, -(alpha + 1), -alpha, new_depth, ply + 1, true, false, Move::NO_MOVE, !cut_node);
+            }
             if (score > alpha && score < beta)  score = -pvs(board, -beta, -alpha, new_depth, ply + 1);
         }
         board.unmakeMove(m); game_ply--;
-        update_eval_unmake(eval_state, ply);
         if (stop_search) return 0;
 
         if (score > best_score) {
             best_score = score; best_move = m;
-            if (is_root && score > alpha) { root_best_move = m; root_best_score = score; root_updated = true; }
+            if (is_root && score > alpha) {
+                root_best_move = m; root_best_score = score; root_updated = true;
+                root_best_nodes = nodes.load(std::memory_order_relaxed) + local_nodes - nodes_before;
+            }
         }
         if (score >= beta) {
             if (quiet_move) {
@@ -2049,7 +1273,13 @@ int pvs(Board& board,
         return in_check ? (-10000 + ply) : std::max(alpha, static_eval);
     }
     if (excluded == Move::NO_MOVE)
-        tt_store(key, (move_type == ALPHA && !is_root) ? Move::NO_MOVE : best_move, best_score, depth, move_type, ply, static_eval);
+        {
+        if (!in_check && std::abs(best_score) < 9000 &&
+            (best_move == Move::NO_MOVE || move_type == ALPHA || !board.isCapture(best_move)) &&
+            !(move_type == BETA && best_score <= static_eval) && !(move_type == ALPHA && best_score >= static_eval))
+            update_correction(board, best_score - static_eval, depth);
+        tt_store(key, (move_type == ALPHA && !is_root) ? Move::NO_MOVE : best_move, best_score, depth, move_type, ply, raw_eval);
+    }
     return best_score;
 }
 
@@ -2091,11 +1321,14 @@ void search(Board& board, const SearchLimits& lim) {
         int alpha = center - delta; int beta = center + delta; int score;
         root_best_move = overall_best; root_updated = false;
         g_root_depth = depth;
+        const uint64_t iter_start_nodes = nodes.load();
+        const int iter_prev_score = last_stable_score;
+        root_best_nodes = 0;
         while (true) {
             score = pvs(board, alpha, beta, depth, 0);
             flush_local_nodes();
             if (stop_search) break;
-            if (score <= alpha) { alpha -= delta; delta *= 2; }
+            if (score <= alpha) { beta = (alpha + beta) / 2; alpha -= delta; delta *= 2; }
             else if (score >= beta) { beta += delta; delta *= 2; }
             else break;
             if (delta > 1500) { alpha = -999999; beta = 999999; }
@@ -2161,9 +1394,13 @@ void search(Board& board, const SearchLimits& lim) {
         prev_iter_best = overall_best;
         if (!lim.infinite) {
             double scale = 1.0;
-            if (stable_iters >= 4)      scale = 0.6;
-            else if (stable_iters >= 2) scale = 0.8;
-            else if (stable_iters == 0 && depth >= 6) scale = 1.25;
+            if (depth >= 7) {
+                // spend less when the best move is stable and already takes most of the effort
+                const double frac = std::min(1.0, (double)root_best_nodes / std::max<uint64_t>(1, nodes.load() - iter_start_nodes));
+                const double stab = 1.3 - 0.1 * std::min(stable_iters, 6);
+                const double drop = std::clamp(1.0 + (iter_prev_score - score) / 100.0, 0.85, 1.45);
+                scale = std::clamp((1.55 - frac) * 1.4, 0.5, 1.6) * stab * drop;
+            }
             if (ms > lim.soft_ms * scale) break;
         }
     }
@@ -2185,6 +1422,8 @@ void clear_search_state() {
     std::memset(history, 0, sizeof(history));
     std::memset(capture_history, 0, sizeof(capture_history));
     std::memset(cont_history, 0, sizeof(cont_history));
+    std::memset(corr_pawn, 0, sizeof(corr_pawn));
+    std::memset(corr_np, 0, sizeof(corr_np));
     for (int p = 0; p < MAX_PLY; p++) { killer_moves[p][0] = Move::NO_MOVE; killer_moves[p][1] = Move::NO_MOVE; }
 }
 
@@ -2197,7 +1436,7 @@ void uci_loop() {
     while (std::getline(std::cin, line)) {
         std::istringstream iss(line); std::string token; iss >> token;
         if (token == "uci") {
-            std::cout << "id name Street Tiger 2.0\n";
+            std::cout << "id name Street Tiger 3.0\n";
             std::cout << "id author John R. & Coach.\n";
             std::cout << "option name Hash type spin default 64 min 1 max 4096\n";
             std::cout << "option name Move Overhead type spin default 30 min 0 max 5000\n";
@@ -2253,7 +1492,6 @@ void uci_loop() {
             board = parsed_board;
             std::copy_n(parsed_history.begin(), parsed_ply, game_history);
             game_ply = parsed_ply;
-            eval_state = init_eval_state(board);
         } else if (token == "go") {
             stop_search = true; wait_search();
             long long wtime = -1, btime = -1, winc = 0, binc = 0, movetime = -1, movestogo = 0;

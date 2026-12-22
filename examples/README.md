@@ -1,10 +1,12 @@
 # Demonstration games
 
-Two developer-supplied games played in Fritz 11 on December 14, 2026, at 15+0. Street Tiger 2.0 played White in both.
+- Street Tiger 3.0 vs KnightStalker 2026.12: **Revenge of the Tiger**. PyChess,
+  Linux, 15+1, gambit.bin, 14 book plies, KnightStalker GambitMode and
+  SpeculativeMode enabled (developer-reported settings). White wins with
+  80.Nc5#. Original PGN contains no NPS, depth or evaluation annotations.
+- Street Tiger 2.1 vs Gambit Tiger 2.0: White wins, 15+1, Fritz annotated PGN.
+- Deep Rybka 4.1 x64 vs Street Tiger 2.1: Black wins, 15+1, Fritz annotated PGN.
 
-| Opponent | ECO | Result | Moves |
-|---|---|---|---:|
-| Fritz 7 | A34 | 1–0 | 66 |
-| Gambit Tiger 2.0 (developer-reported aggressive settings) | D85 | 1–0 | 51 |
-
-The original annotated PGNs are preserved byte for byte. Ratings in the headers are assigned values, not independent rating results. The specific executable variant is not recorded. These are demonstration games and practical compatibility evidence, not a rating benchmark. The headers and result markers were checked during packaging; no fresh move-by-move replay was performed.
+The latter two games were played by the competitive parent, not relabelled as
+3.0. All three original PGNs are preserved byte-for-byte. Demonstration games
+are selected examples, not independent ratings. No opening book is distributed.

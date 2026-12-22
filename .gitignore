@@ -1,5 +1,3 @@
-/bin/
-/logs/
-/packages/
+/build/
 *.o
 *.exe

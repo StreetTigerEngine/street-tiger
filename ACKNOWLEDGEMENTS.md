@@ -1,10 +1,7 @@
 # Acknowledgements
 
-Street Tiger is an independently developed classical C++17 UCI chess engine.
+*Dedicated to the Chess Boys of Yonge and Gould, Toronto, and to the unforgettable nights of street chess. I learned more than chess on that street corner.*
 
-- **Tomasz Michniewski** — [Simplified Evaluation Function](https://www.chessprogramming.org/Simplified_Evaluation_Function) and foundational piece-square tables.
-- **Disservin** — MIT-licensed [C++ Chess Library](https://github.com/Disservin/chess-library), providing board representation and legal move generation.
-- **Chess Programming Wiki** — An invaluable educational resource for computer-chess development.
-- **The computer-chess community** — For decades of research, shared knowledge and inspiration.
+Thanks to Disservin, Tomasz Michniewski, the Chess Programming Wiki and the computer chess community.
 
-Street Tiger's search implementation and additional evaluation features have been developed independently, building upon established computer-chess techniques.
+John R. & Coach.
