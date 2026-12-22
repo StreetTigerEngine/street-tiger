@@ -27,7 +27,7 @@ The 3.0 source is available now. Select Street Tiger 3.0 in Releases when its bi
 Street Tiger 3.0 is derived directly from the tested internal 2.1 build.
 The source conversion preserves search, evaluation and weights. Main gains
 come from the redesigned Texel-tuned evaluation (858 MG/EG weight pairs,
-725,000 labelled positions reported by the developer), pawn/non-pawn correction
+725,000 labelled positions), pawn/non-pawn correction
 history, quiescence hash moves and quiet promotions, and refinements to pruning,
 adaptive reductions, aspiration and time management. Inherited features include
 PVS, singular extensions, null move, SEE, continuation/capture history and
