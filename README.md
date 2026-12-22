@@ -70,9 +70,8 @@ Extract the whole ZIP. Each has its own folder and matching BMP logo. Add the
 executable as a UCI engine in your GUI. On Linux, use `chmod +x` if permissions
 were lost in extraction. Hash defaults to 64 MB (1–4096); Move Overhead defaults
 to 30 ms (0–5000). Single thread. Windows builds were loaded and played games
-under Fritz 11; Linux builds played full games under Lucas Chess and PyChess,
-as reported by the developer. Older CPUs and automatic logo display have not
-been comprehensively verified.
+under Fritz 11; Linux builds played full games under Lucas Chess and PyChess.
+Older CPUs and automatic logo display have not been comprehensively verified.
 
 Check package integrity with `sha256sum -c SHA256SUMS.txt` (Linux) or
 `Get-FileHash -Algorithm SHA256 .\<filename>` (PowerShell; compare the result).
