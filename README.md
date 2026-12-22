@@ -7,6 +7,12 @@ Developed December 2026. Classical, single-threaded, no NNUE.
 
 ![Street Tiger logo](assets/street-tiger.png)
 
+**~3200 Elo (internal estimate) · MIT-licensed original source · Windows / Linux · Classical evaluation**
+
+[Source code](src/) · [Release downloads](https://github.com/StreetTigerEngine/street-tiger/releases) · [Installation](#downloads-and-installation) · [Playing strength](#playing-strength-and-testing)
+
+The 3.0 source is available now. Select Street Tiger 3.0 in Releases when its binary packages are published.
+
 ## Dedication
 
 ![The Chess Boys at Yonge and Gould, Toronto, 2002](assets/yonge-gould-2002.png)
@@ -90,3 +96,8 @@ SEF inspiration), the Chess Programming Wiki and the computer chess community.
 Street Tiger's original code and documentation are MIT-licensed within the scope
 of LICENSE; third-party material retains its respective terms. See
 THIRD_PARTY_NOTICES.txt and LICENSES. Earlier releases retain their original terms.
+
+## Previous releases
+
+- [Street Tiger 2.0](https://github.com/StreetTigerEngine/street-tiger/releases/tag/v2.0) — previous open-source release.
+- [Street Tiger 1.0 RC1](https://github.com/StreetTigerEngine/street-tiger/releases/tag/v1.0-RC1) — original public release (closed source).
