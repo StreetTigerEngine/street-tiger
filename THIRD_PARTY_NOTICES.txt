@@ -31,7 +31,7 @@ SOFTWARE.
 Historical attribution: Tomasz Michniewski's Simplified Evaluation Function
 was used in earlier Street Tiger versions. The 3.0 build does not use pst.hpp.
 This does not itself establish the provenance of every remaining evaluation
-constant. See the historical PST notice and private release checklist.
+constant. See LICENSES/HISTORICAL-PST-NOTICE.txt for historical attribution.
 
 Runtime components retain their respective licences; see LICENSES and
 RUNTIME-NOTICES.md. No third-party rights are granted by the project MIT licence.

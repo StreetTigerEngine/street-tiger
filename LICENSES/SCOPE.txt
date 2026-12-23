@@ -1,9 +1,17 @@
-LICENSING SCOPE — STREET TIGER 2.0
+LICENSING SCOPE — STREET TIGER 3.0
 
-The approved project MIT scope is stated in the root LICENSE. See the root
-THIRD_PARTY_NOTICES.txt for Disservin's separate MIT notice and PST-NOTICE.txt
-for the attribution and unresolved rights of Michniewski's table values.
-The copies in LICENSES/ are retained for continuity. No MIT grant is made
-over the third-party table values. Toolchain/runtime and other third-party
-redistribution obligations remain subject to review. The historical Street
-Tiger 1.0 RC1 release retains its existing terms.
+The project MIT scope is stated in the root LICENSE. Disservin's chess-library
+retains its separate MIT licence; see THIRD_PARTY_NOTICES.txt and
+LICENSES/chess-library-MIT.txt.
+
+Street Tiger 3.0 no longer uses src/pst.hpp. Historical attribution to Tomasz
+Michniewski's Simplified Evaluation Function is preserved in
+LICENSES/HISTORICAL-PST-NOTICE.txt. This does not establish the provenance of
+every current evaluation constant or grant rights in third-party material.
+
+Runtime components retain their own terms; see RUNTIME-NOTICES.md and LICENSES.
+Runtime redistribution verification remains outstanding. Artwork, photographs
+and game records retain their respective terms as stated in LICENSE and
+THIRD_PARTY_NOTICES.txt.
+
+Historical Street Tiger 2.0 and 1.0 RC1 release terms remain unchanged.
