@@ -9,9 +9,11 @@ Developed December 2026. Classical, single-threaded, no NNUE.
 
 **~3200 Elo (internal estimate) · MIT-licensed original source · Windows / Linux · Classical evaluation**
 
-[Source code](src/) · [Release downloads](https://github.com/StreetTigerEngine/street-tiger/releases) · [Installation](#downloads-and-installation) · [Playing strength](#playing-strength-and-testing)
+[Source code](src/) · [3.0 release downloads](https://github.com/StreetTigerEngine/street-tiger/releases/tag/v3.0) · [Installation](#downloads-and-installation) · [Playing strength](#playing-strength-and-testing)
 
-The 3.0 source is available now. Select Street Tiger 3.0 in Releases when its binary packages are published.
+**[Download Street Tiger 3.0 — Windows, Linux and source code](https://github.com/StreetTigerEngine/street-tiger/releases/tag/v3.0)**
+
+Released December 23, 2026.
 
 ## Dedication
 
